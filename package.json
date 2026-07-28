@@ -1,0 +1,37 @@
+{
+  "name": "garage-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Garage ERP for Oman — quotations, job cards, invoices, inventory, accounting, customer tracking",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm --workspace apps/api run start:dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "build": "npm --workspace apps/api run build && npm --workspace apps/web run build",
+    "lint": "npm --workspace apps/api run lint && npm --workspace apps/web run lint",
+    "test": "npm --workspace apps/api run test",
+    "db:generate": "npm --workspace apps/api run prisma:generate",
+    "db:migrate": "npm --workspace apps/api run prisma:migrate",
+    "db:deploy": "npm --workspace apps/api run prisma:deploy",
+    "db:seed": "npm --workspace apps/api run prisma:seed",
+    "db:reset": "npm --workspace apps/api run prisma:reset"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "@nestjs/core@10.4.22": true,
+    "@prisma/client@5.22.0": true,
+    "@prisma/engines@5.22.0": true,
+    "prisma@5.22.0": true,
+    "sharp@0.33.5": true,
+    "unrs-resolver@1.11.1": true
+  }
+}

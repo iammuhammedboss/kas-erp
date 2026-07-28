@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 250 250 250;
+  --foreground: 17 24 39;
+}
+
+html, body { height: 100%; }
+html { -webkit-tap-highlight-color: transparent; }
+body {
+  background: rgb(var(--background));
+  color: rgb(var(--foreground));
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Arabic", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+}
+
+/* Avoid 16px input zoom on iOS */
+input, select, textarea { font-size: 16px; }
+
+[dir="rtl"] body { font-feature-settings: "ss01" on; }
+
+@layer components {
+  .card { @apply rounded-2xl border border-gray-200 bg-white p-4 shadow-sm; }
+
+  .btn  { @apply inline-flex min-h-[44px] items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-primary { @apply btn bg-brand-600 text-white shadow-sm hover:bg-brand-700; }
+  .btn-secondary { @apply btn border border-gray-300 bg-white text-gray-700 hover:bg-gray-50; }
+  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-700; }
+  .btn-ghost { @apply btn text-gray-700 hover:bg-gray-100; }
+  .btn-sm { @apply min-h-0 rounded-lg px-3 py-1.5 text-xs; }
+
+  .input { @apply block w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-base shadow-sm placeholder:text-gray-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200; }
+  .label { @apply mb-1 block text-sm font-medium text-gray-700; }
+
+  .table { @apply w-full text-sm; }
+  .table th { @apply border-b bg-gray-50 px-3 py-2 text-start font-medium text-gray-600; }
+  .table td { @apply border-b px-3 py-2; }
+
+  .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
+  .chip  { @apply inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700; }
+
+  .list-card { @apply flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 active:bg-gray-50; }
+  .skeleton  { @apply animate-pulse rounded-md bg-gray-200/70; }
+}
+
+.spinner {
+  @apply inline-block h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+.safe-top    { padding-top: env(safe-area-inset-top); }

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<!--
+  Job Card — clean, printable A4 recreation with NATIVE bidi RTL.
+
+  Arabic is written here in LOGICAL (natural typing) order and wrapped in
+  dir="rtl" lang="ar". The browser's bidi engine positions it correctly:
+  the first word sits on the RIGHT and reading flows right-to-left. This
+  replaces the PDFKit manual word-reversal hack (which baked reversed text
+  into the file and broke copy/paste + punctuation). Do NOT pre-reverse the
+  Arabic strings below — let dir="rtl" do the ordering.
+-->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Job Card — JC-2026-0001</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  /* ---------- Reset / page ---------- */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #f0f0f0; }
+  body {
+    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+    color: #000;
+    font-size: 9px;
+    line-height: 1.3;
+  }
+  /* Arabic uses Cairo with robust offline fallbacks */
+  .ar, [lang="ar"] {
+    font-family: "Cairo", "Noto Naskh Arabic", "Tajawal", "Segoe UI", "Amiri", sans-serif;
+    direction: rtl;
+    unicode-bidi: isolate;       /* keep each Arabic run's bidi self-contained */
+  }
+
+  .page {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 10px auto;
+    padding: 7mm;
+    background: #fff;
+    border: 1px solid #000;
+    box-shadow: 0 0 6px rgba(0,0,0,.25);
+  }
+
+  /* ---------- Generic grid tables ---------- */
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  td, th { border: 1px solid #000; padding: 2px 4px; vertical-align: middle; }
+  .noborder, .noborder td, .noborder th { border: 0; }
+  .label { font-weight: 700; white-space: nowrap; }
+  .b { font-weight: 700; }
+  .center { text-align: center; }
+  .right  { text-align: right; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .upper { text-transform: uppercase; }
+  .tiny { font-size: 8px; }
+
+  /* ---------- Header ---------- */
+  .header { border: 0; margin-bottom: 4px; }
+  .header td { border: 0; vertical-align: top; padding: 0; }
+  .hdr-left  { width: 29%; text-align: left;  line-height: 1; }
+  .hdr-mid   { width: 42%; text-align: center; white-space: nowrap; }
+  .hdr-right { width: 29%; line-height: 1; }
+
+  .hdr-mid .en-name { font-size: 20px; font-weight: 700; letter-spacing: .5px; white-space: nowrap; }
+  .hdr-mid .ar-name { font-size: 19px; font-weight: 700; margin-top: 2px; }
+  .hdr-mid .en-sub  { font-size: 8.5px; letter-spacing: .3px; margin-top: 3px; }
+  .hdr-mid .ar-sub  { font-size: 11px; margin-top: 1px; }
+
+  /* Fixed-height detail rows so English line N lines up EXACTLY with Arabic
+     line N (C.R. ↔ ت.س, Postal ↔ الرمز البريدي, …) across the two columns. */
+  .hdr-line, .hdr-row { height: 15px; display: flex; align-items: center; }
+  .hdr-left .hdr-line { justify-content: flex-start; }
+  .hdr-row { gap: 4px; justify-content: flex-start; }
+  .hdr-right .hdr-row { direction: rtl; }       /* whole row mirrors for Arabic */
+
+  .title-bar {
+    border: 1px solid #000; border-bottom: 0;
+    display: flex; align-items: stretch;
+  }
+  .title-bar > div { padding: 3px 6px; display: flex; align-items: center; }
+  .title-bar .tb-left  { width: 32%; font-weight: 700; }
+  .title-bar .tb-mid   { flex: 1; justify-content: center; font-size: 15px; font-weight: 700; letter-spacing: 2px; border-left: 1px solid #000; border-right: 1px solid #000; }
+  .title-bar .tb-right { width: 32%; font-weight: 700; }
+
+  /* ---------- Metadata grid ---------- */
+  .meta td { height: 16px; }
+  .meta .label { background: #fff; width: 14%; }
+  .meta .val { width: 36%; }
+
+  /* ---------- Checklist ---------- */
+  .checklist td { text-align: center; }
+  .checklist .clabel { font-weight: 700; text-align: left; background:#fff; }
+
+  /* ---------- Service table ---------- */
+  .service th { background: #fff; font-weight: 700; text-align: center; }
+  .service .c-sn   { width: 6%;  text-align: center; }
+  .service .c-desc { width: 58%; }
+  .service .c-qty  { width: 10%; }
+  .service .c-unit { width: 10%; }
+  .service .c-est  { width: 16%; }
+  .service td.num  { vertical-align: middle; }
+  .service .grp-title { font-weight: 700; }
+  .service .grp-detail { font-size: 8px; line-height: 1.35; padding-left: 10px; }
+  .service .total-row td { font-weight: 700; }
+
+  /* ---------- Body damage ---------- */
+  .bd-head { display:flex; }
+  .bd-head > div { border:1px solid #000; border-top:0; padding:3px 6px; font-weight:700; }
+  .bd-head .bd-left { width: 50%; border-right:0; }
+  .bd-head .bd-right { width: 50%; }
+
+  .bd-body { display:flex; border:1px solid #000; border-top:0; }
+  .bd-diagram { width: 50%; border-right:1px solid #000; padding:6px; display:flex; align-items:center; justify-content:center; }
+  .bd-terms { width: 50%; padding:6px 8px; }
+  .bd-terms .en-terms { font-size: 7.5px; line-height: 1.45; text-align: justify; }
+  .bd-terms .ar-heading { font-weight:700; font-size: 11px; margin: 6px 0 2px; text-align: right; }
+  .bd-terms .ar-terms { font-size: 9px; line-height: 1.7; text-align: justify; }
+  .sign-line { margin-top: 10px; border-top: 1px solid #000; padding-top: 2px; font-size: 8px; }
+
+  /* ---------- Footer ---------- */
+  .footer { margin-top: 6px; }
+  .footer td { border: 1px solid #000; padding: 3px 6px; width: 50%; vertical-align: top; line-height: 1.6; }
+  .footer .f-ar { text-align: right; }
+
+  /* ---------- Print ---------- */
+  @page { size: A4; margin: 0; }
+  @media print {
+    html, body { background: #fff; }
+    .page { margin: 0; border: 0; box-shadow: none; width: 210mm; min-height: 297mm; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ============ HEADER ============ -->
+  <table class="header">
+    <tr>
+      <td class="hdr-left">
+        <div class="hdr-line">C.R. NO. : 1745930</div>
+        <div class="hdr-line">POSTAL CODE : 121</div>
+        <div class="hdr-line">SULTANATE OF OMAN</div>
+        <div class="hdr-line">GSM : 97761666</div>
+      </td>
+      <td class="hdr-mid">
+        <div class="en-name">KHATH ALSAHALA LLC</div>
+        <div class="ar-name ar" lang="ar" dir="rtl">خط السهالة ش.م.م</div>
+        <div class="en-sub upper">Repair, Polishing &amp; Painting of Motor Vehicles</div>
+        <div class="ar-sub ar" lang="ar" dir="rtl">إصلاح وسمكرة ودهان المركبات</div>
+      </td>
+      <td class="hdr-right ar" lang="ar" dir="rtl">
+        <div class="hdr-row"><span class="label">س.ت :</span><span>١٧٤٥٩٣٠</span></div>
+        <div class="hdr-row"><span class="label">الرمز البريدي :</span><span>١٢١</span></div>
+        <div class="hdr-row"><span>سلطنة عمان</span></div>
+        <div class="hdr-row"><span class="label">نقال :</span><span>٩٧٧٦١٦٦٦</span></div>
+      </td>
+    </tr>
+  </table>
+
+  <!-- ============ TITLE BAR ============ -->
+  <div class="title-bar">
+    <div class="tb-left">JOB CARD NO. :&nbsp; JC-2026-0001</div>
+    <div class="tb-mid">JOB CARD</div>
+    <div class="tb-right">
+      <table class="noborder" style="font-size:9px">
+        <tr><td class="label" style="width:50%">RECD. DATE :</td><td>25/12/2025</td></tr>
+        <tr><td class="label">DEL. DATE :</td><td>14/01/2026</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ CUSTOMER / VEHICLE METADATA ============ -->
+  <table class="meta">
+    <tr>
+      <td class="label">CUSTOMER NAME /MOB.</td>
+      <td class="val" colspan="3">DHOFAR INSURANCE COMPANY ( S.A.O.G ) &nbsp;/&nbsp; 24567890</td>
+    </tr>
+    <tr>
+      <td class="label">ADDRESS</td>
+      <td class="val" colspan="3">HEAD OFFICE : RUWI , CR NO : 1/31897/7 , PC : 112 , PO BOX : 1002, MBD AREA</td>
+    </tr>
+    <tr>
+      <td class="label">USER</td>
+      <td class="val" colspan="3">AL SAYYID FAKHRUDDIN HILAL MOHAMED AL BU</td>
+    </tr>
+    <tr>
+      <td class="label">MAKE</td><td class="val">MINI COOPER</td>
+      <td class="label">REG. NO.</td><td class="val">28343 W</td>
+    </tr>
+    <tr>
+      <td class="label">MODEL</td><td class="val">S</td>
+      <td class="label">YEAR</td><td class="val">2023</td>
+    </tr>
+    <tr>
+      <td class="label">CHASSIS NO.</td><td class="val">WMW53DH09P2T23483</td>
+      <td class="label">K.M.</td><td class="val">43616</td>
+    </tr>
+    <tr>
+      <td class="label">ENGINE NO.</td><td class="val">NIL</td>
+      <td class="label">CIG. LIGHTER</td><td class="val">N</td>
+    </tr>
+    <tr>
+      <td class="label">CLAIM NO.</td><td class="val">1010501/2025/C/001535</td>
+      <td class="label">JOB TYPE</td><td class="val">DHOFAR INS</td>
+    </tr>
+  </table>
+
+  <!-- ============ RECEPTION CHECKLIST ============ -->
+  <table class="checklist">
+    <tr>
+      <td class="clabel" rowspan="2" style="width:14%;vertical-align:middle">RECEPTION<br>CHECKLIST</td>
+      <td class="clabel" style="width:9%">JACK</td><td style="width:5%">N</td>
+      <td class="clabel" style="width:9%">TOOL BOX</td><td style="width:5%">N</td>
+      <td class="clabel" style="width:10%">SP. WHEEL</td><td style="width:5%">N</td>
+      <td class="clabel" style="width:10%">WIPERS</td><td style="width:5%">N</td>
+      <td class="clabel" style="width:11%">CIG. LIGHTER</td><td style="width:5%">N</td>
+    </tr>
+    <tr>
+      <td class="clabel">RADIO / CASS.</td><td>N</td>
+      <td class="clabel">WHEEL CAPS</td><td>N</td>
+      <td class="clabel">MATTING</td><td>N</td>
+      <td class="clabel">ANTENNA</td><td>N</td>
+      <td class="clabel">JOB TYPE</td><td>N</td>
+    </tr>
+  </table>
+
+  <!-- ============ SERVICE REQUESTED ============ -->
+  <table class="service">
+    <thead>
+      <tr>
+        <th class="c-sn">S.N.</th>
+        <th class="c-desc">SERVICE REQUESTED</th>
+        <th class="c-qty">QTY.</th>
+        <th class="c-unit">UNIT</th>
+        <th class="c-est">ESTIMATE R.O.</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="c-sn">1.</td>
+        <td class="c-desc">
+          <div class="grp-title">LABOUR CHARGES</div>
+          <div class="grp-detail">
+            FRONT BUMPER<br>FRONT FENDER LH<br>REAR FENDER LH<br>BONNET<br>
+            DOOR FRT LH + SIDE MIRROR<br>STICKER BODY FITTING
+          </div>
+        </td>
+        <td class="num">6.000</td>
+        <td class="num">---</td>
+        <td class="num">230.000</td>
+      </tr>
+      <tr>
+        <td class="c-sn">2.</td>
+        <td class="c-desc">
+          <div class="grp-title">SPARE PARTS</div>
+          <div class="grp-detail">
+            FRONT FENDER + LINER LH<br>BONNET + LOCK + HINJ US<br>DOOR MIRROR LH<br>
+            WHEEL RIM FRT LH<br>LH HEAD LIGHT CHROME<br>STICKER LINE
+          </div>
+        </td>
+        <td class="num">6.000</td>
+        <td class="num">---</td>
+        <td class="num">1,230.000</td>
+      </tr>
+      <tr class="total-row">
+        <td class="c-sn"></td>
+        <td class="right b">GRAND TOTAL</td>
+        <td class="num">12.000</td>
+        <td class="num">N.A.</td>
+        <td class="num">1,533.000</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ============ BODY DAMAGE REPORT ============ -->
+  <div class="bd-head">
+    <div class="bd-left">BODY DAMAGE REPORT</div>
+    <div class="bd-right">SERVICE ADVISOR'S NAME</div>
+  </div>
+  <div class="bd-body">
+    <!-- Car schematic (top-down view) -->
+    <div class="bd-diagram">
+      <svg viewBox="0 0 300 150" width="100%" height="150" preserveAspectRatio="xMidYMid meet"
+           fill="none" stroke="#000" stroke-width="1.2">
+        <!-- body -->
+        <rect x="55" y="30" width="190" height="90" rx="26" ry="26"/>
+        <!-- windscreens -->
+        <path d="M95 40 L120 62 L120 88 L95 110"/>
+        <path d="M205 40 L180 62 L180 88 L205 110"/>
+        <!-- roof line -->
+        <line x1="120" y1="62" x2="180" y2="62"/>
+        <line x1="120" y1="88" x2="180" y2="88"/>
+        <!-- wheels -->
+        <rect x="78" y="20" width="34" height="12" rx="3"/>
+        <rect x="78" y="118" width="34" height="12" rx="3"/>
+        <rect x="190" y="20" width="34" height="12" rx="3"/>
+        <rect x="190" y="118" width="34" height="12" rx="3"/>
+        <!-- mirrors -->
+        <line x1="125" y1="30" x2="125" y2="22"/>
+        <line x1="125" y1="120" x2="125" y2="128"/>
+        <!-- labels -->
+        <text x="30" y="78" font-size="9" stroke="none" fill="#000" text-anchor="middle" transform="rotate(-90 30 78)">REAR BUMPER</text>
+        <text x="270" y="78" font-size="9" stroke="none" fill="#000" text-anchor="middle" transform="rotate(90 270 78)">FRONT BUMPER</text>
+        <text x="92" y="78" font-size="8" stroke="none" fill="#000" text-anchor="middle">BOOT</text>
+        <text x="150" y="78" font-size="8" stroke="none" fill="#000" text-anchor="middle">BONNET</text>
+      </svg>
+    </div>
+
+    <!-- Terms -->
+    <div class="bd-terms">
+      <div class="en-terms upper">
+        I hereby authorise the above repair work to be done with necessary materials and grant your
+        employees permission to drive the above vehicle on the roads, and accept your terms and
+        conditions for any work carried out in your workshop, details for which are provided on the
+        invoice for this work, a copy of which is available on request. I also confirm that I have
+        removed all items of value from the above vehicle and accept that KHATH ALSAHALA LLC will not
+        be held responsible for any subsequent loss.
+      </div>
+
+      <div class="ar-heading ar" lang="ar" dir="rtl">الشروط والأحكام</div>
+      <div class="ar-terms ar" lang="ar" dir="rtl">أقرّ بالموافقة على إجراء أعمال الإصلاح المذكورة أعلاه باستخدام المواد اللازمة، وأمنح موظفيكم الإذن بقيادة المركبة على الطرق، وأقبل الشروط والأحكام الخاصة بأي عمل يُنفَّذ في الورشة والمبيّنة في الفاتورة وتتوفّر نسخة منها عند الطلب. كما أؤكّد أنني أزلت جميع الأشياء الثمينة من المركبة، وأن خط السهالة ش.م.م غير مسؤولة عن أي فقدان لاحق.</div>
+
+      <div class="sign-line">Customer Sign. : ____________________</div>
+    </div>
+  </div>
+
+  <!-- ============ FOOTER ============ -->
+  <table class="footer">
+    <tr>
+      <td class="f-en">
+        <div>C.R. NO : 1745930 &nbsp;-&nbsp; P.O. BOX : 6 &nbsp;-&nbsp; TEL : 97761666</div>
+        <div>ADDRESS : SOUTH MABELA, MUSCAT - SULTANATE OF OMAN</div>
+      </td>
+      <td class="f-ar ar" lang="ar" dir="rtl">
+        <div>س.ت : ١٧٤٥٩٣٠ &nbsp;-&nbsp; ص.ب : ٦ &nbsp;-&nbsp; ت : ٩٧٧٦١٦٦٦</div>
+        <div>العنوان: المعبيلة الجنوبية - مسقط - سلطنة عمان</div>
+      </td>
+    </tr>
+  </table>
+
+</div>
+</body>
+</html>

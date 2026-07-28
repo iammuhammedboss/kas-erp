@@ -1,0 +1,82 @@
+# Nginx reverse proxy for Garage ERP on the DigitalOcean droplet
+# at 165.232.191.224, served as https://khathalsahala.duckdns.org.
+#
+# Install:
+#   cp deploy/nginx.conf.example /etc/nginx/sites-available/garage-erp
+#   ln -sf /etc/nginx/sites-available/garage-erp /etc/nginx/sites-enabled/
+#   rm -f /etc/nginx/sites-enabled/default
+#   nginx -t && systemctl reload nginx
+
+# --- HTTP → HTTPS redirect (after certbot runs) ---
+server {
+    listen 80;
+    listen [::]:80;
+    server_name khathalsahala.duckdns.org;
+
+    # Let Let's Encrypt handle ACME challenges before redirecting:
+    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+# --- HTTPS server ---
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name khathalsahala.duckdns.org;
+
+    # certbot fills these in:
+    ssl_certificate     /etc/letsencrypt/live/khathalsahala.duckdns.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/khathalsahala.duckdns.org/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+
+    # Photo uploads up to 15 MB; bump if you need bigger.
+    client_max_body_size 20m;
+
+    # Long-lived caches for hashed Next.js assets:
+    location /_next/static/ {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # API — everything under /api/* goes to NestJS on :4000.
+    # NestJS already prefixes routes with /api (see main.ts), so we proxy the prefix as-is.
+    location /api/ {
+        proxy_pass         http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    # Uploaded files served directly by NestJS via @nestjs/serve-static at /uploads
+    location /uploads/ {
+        proxy_pass         http://127.0.0.1:4000;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        # Cache previews aggressively; original uploads can vary.
+        add_header Cache-Control "public, max-age=86400";
+    }
+
+    # Service worker MUST be served from root, no cache (so updates ship promptly).
+    location = /sw.js {
+        proxy_pass http://127.0.0.1:3001;
+        add_header Cache-Control "no-store";
+    }
+
+    # Everything else → Next.js
+    location / {
+        proxy_pass         http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header   Upgrade           $http_upgrade;
+        proxy_set_header   Connection        "upgrade";
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}

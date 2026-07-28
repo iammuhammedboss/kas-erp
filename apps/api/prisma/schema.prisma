@@ -1,0 +1,809 @@
+// Garage ERP — Prisma schema
+// Covers PRD section 30 entities. All business defaults (VAT, statuses, prefixes,
+// departments, damage categories) are stored in the Settings/lookup tables and
+// are NEVER hard-coded in app code.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────── Auth & RBAC ───────────────────────────
+
+enum RoleName {
+  ADMIN
+  MANAGER
+  ACCOUNTANT
+  SERVICE_ADVISOR
+  MECHANIC
+  STOREKEEPER
+  CUSTOMER
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  fullName      String
+  phone         String?
+  role          RoleName
+  active        Boolean   @default(true)
+  customerId    String?   // when role = CUSTOMER, links to customer record
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  // Account-lockout brute-force guard, on top of the per-IP login throttle.
+  failedLoginAttempts Int      @default(0)
+  lockedUntil         DateTime?
+  // JWTs issued before this timestamp are rejected (see JwtStrategy) so a
+  // stolen token stops working the moment the password is changed.
+  passwordChangedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  auditLogs     AuditLog[]
+  uploadedPhotos VehiclePhoto[]
+  jobAssignments JobCardAssignment[]
+
+  @@index([role])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  entity     String
+  entityId   String
+  action     String   // CREATE | UPDATE | DELETE | LOGIN | EXPORT
+  diff       Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// ─────────────────────────── Customers & Vehicles ───────────────────────────
+
+enum CustomerType {
+  WALK_IN
+  INSURANCE
+  INSURED      // Vehicle owner whose insurer (Customer with type=INSURANCE) pays.
+  SALVAGE
+  CORPORATE
+  SUPPLIER
+}
+
+model Customer {
+  id              String         @id @default(cuid())
+  code            String         @unique // CUST-0001
+  name            String
+  alias           String?        // used for invoice numbering on insurance customers
+  type            CustomerType   @default(WALK_IN)
+  mobile          String?
+  email           String?
+  address         String?
+  vatin           String?        // tax number
+  contactPerson   String?
+  paymentTermDays Int            @default(0)
+  openingBalance  Decimal        @default(0) @db.Decimal(14, 3)
+  notes           String?
+  active          Boolean        @default(true)
+
+  // For INSURED customers — the insurance company (type=INSURANCE) that covers them.
+  insuranceCompanyId String?
+  insuranceCompany   Customer?  @relation("InsuredOf", fields: [insuranceCompanyId], references: [id])
+  insuredCustomers   Customer[] @relation("InsuredOf")
+
+  documents       CustomerDocument[]
+  vehicles        Vehicle[]
+  quotations      Quotation[]
+  jobCards        JobCard[]
+  invoices        Invoice[]
+  insuranceClaims InsuranceClaim[]
+  numberSeries    DocumentNumberSeries[]
+  users           User[]
+  ledgerEntries   LedgerEntry[]
+  payments        Payment[]            @relation("CustomerPayments")
+  credits         CustomerCredit[]     @relation("CustomerCredits")
+  suppliedItems   Item[]               @relation("ItemSupplier")
+  purchaseBills   PurchaseBill[]       @relation("PurchaseBillSupplier")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type])
+  @@index([mobile])
+  @@index([vatin])
+  @@index([name])
+  @@index([insuranceCompanyId])
+}
+
+model CustomerDocument {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind       String   // CIVIL_ID | COMPANY_REG | VAT_CERT | OTHER
+  fileUrl    String
+  fileName   String
+  notes      String?
+  createdAt  DateTime @default(now())
+}
+
+model Vehicle {
+  id                  String    @id @default(cuid())
+  code                String    @unique // VEH-0001 — used for tracking
+  customerId          String
+  customer            Customer  @relation(fields: [customerId], references: [id])
+  plateNumber         String
+  make                String
+  model               String
+  year                Int?
+  color               String?
+  chassisNumber       String?
+  engineNumber        String?
+  odometer            Int?
+  fuelLevel           String?   // EMPTY | QUARTER | HALF | THREE_QUARTER | FULL
+  registrationExpiry  DateTime?
+  receivedAt          DateTime?
+  deliveredAt         DateTime?
+  status              String    @default("ACTIVE") // ACTIVE | IN_SERVICE | DELIVERED | ARCHIVED
+  notes               String?
+  // When customer is an INSURANCE company, ownerName/ownerMobile capture the
+  // real-life vehicle owner separately from the policy-holding insurer.
+  ownerName           String?
+  ownerMobile         String?
+
+  photos       VehiclePhoto[]
+  quotations   Quotation[]
+  jobCards     JobCard[]
+  invoices     Invoice[]
+  damageReports DamageReport[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([plateNumber])
+  @@index([customerId])
+}
+
+model VehiclePhoto {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  jobCardId   String?
+  jobCard     JobCard? @relation(fields: [jobCardId], references: [id])
+  category    String   // see PHOTO_CATEGORIES in @garage-erp/shared
+  fileUrl     String
+  previewUrl  String?
+  fileName    String
+  notes       String?
+  uploadedById String?
+  uploadedBy   User?  @relation(fields: [uploadedById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([vehicleId, category])
+  @@index([jobCardId])
+}
+
+// ─────────────────────────── Insurance ───────────────────────────
+
+model InsuranceClaim {
+  id                String    @id @default(cuid())
+  claimNumber       String?
+  policyNumber      String?
+  surveyorName      String?
+  lpoNumber         String?
+  approvalNumber    String?
+  accidentDate      DateTime?
+  insuranceCompanyId String
+  insuranceCompany  Customer  @relation(fields: [insuranceCompanyId], references: [id])
+  vehicleOwnerName  String?
+  vehiclePlate      String?
+  approvalStatus    String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  quotationSentAt   DateTime?
+  approvedAt        DateTime?
+  notes             String?
+
+  quotations  Quotation[]
+  jobCards    JobCard[]
+  invoices    Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────── Document numbering ───────────────────────────
+
+enum DocType {
+  QUOTATION
+  JOB_CARD
+  PROFORMA_INVOICE
+  TAX_INVOICE
+  SALES_INVOICE
+  PURCHASE_BILL
+  RECEIPT_VOUCHER
+  PAYMENT_VOUCHER
+  SALARY_VOUCHER
+  JOURNAL_VOUCHER
+}
+
+model DocumentNumberSeries {
+  id           String   @id @default(cuid())
+  docType      DocType
+  prefix       String          // e.g. "SQ", "JC", "KHT"
+  customerId   String?         // for insurance alias series
+  customer     Customer?       @relation(fields: [customerId], references: [id])
+  customerAlias String?        // duplicated for fast lookup
+  branchCode   String?
+  financialYear String?        // e.g. "2026" or "2026-27"
+  startNumber  Int      @default(1)
+  nextNumber   Int      @default(1)
+  padding      Int      @default(4)
+  separator    String   @default("-")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([docType, customerId, financialYear, branchCode])
+  @@index([docType, active])
+}
+
+// ─────────────────────────── Quotations ───────────────────────────
+
+enum QuotationStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  REVISED
+}
+
+model Quotation {
+  id                String   @id @default(cuid())
+  number            String   @unique
+  date              DateTime @default(now())
+  customerId        String
+  customer          Customer @relation(fields: [customerId], references: [id])
+  vehicleId         String?
+  vehicle           Vehicle? @relation(fields: [vehicleId], references: [id])
+  insuranceClaimId  String?
+  insuranceClaim    InsuranceClaim? @relation(fields: [insuranceClaimId], references: [id])
+  vehicleReceivedAt DateTime?
+  notes             String?
+  termsConditions   String?
+  discount          Decimal  @default(0) @db.Decimal(14, 3)
+  roundOff          Decimal  @default(0) @db.Decimal(14, 3)
+  subTotal          Decimal  @default(0) @db.Decimal(14, 3)
+  vatTotal          Decimal  @default(0) @db.Decimal(14, 3)
+  grandTotal        Decimal  @default(0) @db.Decimal(14, 3)
+  status            QuotationStatus @default(DRAFT)
+  approvedAt        DateTime?
+  rejectedAt        DateTime?
+  convertedJobCardId String?
+
+  items             QuotationItem[]
+  damageReports     DamageReport[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([customerId])
+}
+
+enum LineItemType {
+  LABOUR
+  SPARE_PART
+  PAINT_MATERIAL
+  CONSUMABLE
+  SERVICE
+}
+
+model QuotationItem {
+  id          String       @id @default(cuid())
+  quotationId String
+  quotation   Quotation    @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  type        LineItemType
+  itemId      String?      // link to inventory item if stock-tracked
+  item        Item?        @relation(fields: [itemId], references: [id])
+  name        String
+  description String?
+  unit        String?
+  quantity    Decimal      @default(1) @db.Decimal(14, 3)
+  rate        Decimal      @default(0) @db.Decimal(14, 3)
+  discount    Decimal      @default(0) @db.Decimal(14, 3)
+  vatPercent  Decimal      @default(0) @db.Decimal(5, 2)
+  amount      Decimal      @default(0) @db.Decimal(14, 3)
+  position    Int          @default(0)
+
+  @@index([quotationId])
+}
+
+// ─────────────────────────── Job cards ───────────────────────────
+
+model JobCard {
+  id                String   @id @default(cuid())
+  number            String   @unique
+  date              DateTime @default(now())
+  customerId        String
+  customer          Customer @relation(fields: [customerId], references: [id])
+  vehicleId         String
+  vehicle           Vehicle  @relation(fields: [vehicleId], references: [id])
+  insuranceClaimId  String?
+  insuranceClaim    InsuranceClaim? @relation(fields: [insuranceClaimId], references: [id])
+  sourceQuotationId String?
+  receptionChecklist Json?   // { jack, toolBox, spareWheel, wipers, cigLighter, radioCass, wheelCaps, matting, antenna }
+  jobType           String?  // overrides the auto-derived Job Type label on the printed card
+  customerComplaint String?
+  serviceAdvisorNotes String?
+  internalRemarks   String?
+  receivedDate      DateTime?
+  expectedDelivery  DateTime?
+  priorityId        String?
+  priority          JobPriority? @relation(fields: [priorityId], references: [id])
+  statusId          String?
+  status            JobStatus? @relation(fields: [statusId], references: [id])
+  closedAt          DateTime?
+  qrPayload         String?  @unique // signed payload encoded into QR
+  stickerPrintedAt  DateTime?
+
+  items         JobCardItem[]
+  tasks         JobCardTask[]
+  assignments   JobCardAssignment[]
+  photos        VehiclePhoto[]
+  damageReports DamageReport[]
+  invoices      Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([statusId])
+  @@index([customerId])
+  @@index([vehicleId])
+}
+
+model JobCardItem {
+  id         String       @id @default(cuid())
+  jobCardId  String
+  jobCard    JobCard      @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  type       LineItemType
+  itemId     String?
+  item       Item?        @relation(fields: [itemId], references: [id])
+  name       String
+  description String?
+  unit       String?
+  quantity   Decimal      @default(1) @db.Decimal(14, 3)
+  rate       Decimal      @default(0) @db.Decimal(14, 3)
+  discount   Decimal      @default(0) @db.Decimal(14, 3)
+  vatPercent Decimal      @default(0) @db.Decimal(5, 2)
+  amount     Decimal      @default(0) @db.Decimal(14, 3)
+  position   Int          @default(0)
+
+  @@index([jobCardId])
+}
+
+model JobCardTask {
+  id         String   @id @default(cuid())
+  jobCardId  String
+  jobCard    JobCard  @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  position   Int      @default(0)
+  name       String
+  done       Boolean  @default(false)
+  completedAt DateTime?
+  completedById String?
+  notes      String?
+}
+
+model JobCardAssignment {
+  id         String   @id @default(cuid())
+  jobCardId  String
+  jobCard    JobCard  @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  departmentId String?
+  department Department? @relation(fields: [departmentId], references: [id])
+  assignedAt DateTime @default(now())
+  releasedAt DateTime?
+
+  @@index([jobCardId])
+  @@index([userId])
+}
+
+// ─────────────────────────── Configurable lookups ───────────────────────────
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  position  Int      @default(0)
+  assignments JobCardAssignment[]
+}
+
+model JobStatus {
+  id         String   @id @default(cuid())
+  name       String   @unique
+  color      String?  // hex like #00aa00
+  isFinal    Boolean  @default(false)
+  position   Int      @default(0)
+  active     Boolean  @default(true)
+  jobCards   JobCard[]
+}
+
+model JobPriority {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  color     String?
+  position  Int      @default(0)
+  active    Boolean  @default(true)
+  jobCards  JobCard[]
+}
+
+model DamageCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  position  Int      @default(0)
+  marks     DamageMark[]
+}
+
+// ─────────────────────────── Damage reports ───────────────────────────
+
+model DamageReport {
+  id         String   @id @default(cuid())
+  vehicleId  String
+  vehicle    Vehicle  @relation(fields: [vehicleId], references: [id])
+  jobCardId  String?
+  jobCard    JobCard? @relation(fields: [jobCardId], references: [id])
+  quotationId String?
+  quotation  Quotation? @relation(fields: [quotationId], references: [id])
+  diagram    String?  // FRONT_VIEW | REAR_VIEW | SIDE_LEFT | SIDE_RIGHT | TOP
+  photoUrl   String?  // photo annotated, if marking on real photo
+  notes      String?
+  aiSource   String?  // populated when AI suggested marks; staff still edits
+  marks      DamageMark[]
+  createdAt  DateTime @default(now())
+}
+
+model DamageMark {
+  id           String  @id @default(cuid())
+  damageReportId String
+  damageReport DamageReport @relation(fields: [damageReportId], references: [id], onDelete: Cascade)
+  categoryId   String?
+  category     DamageCategory? @relation(fields: [categoryId], references: [id])
+  shape        String   // POINT | RECT | CIRCLE | FREEHAND
+  geometry     Json     // {x,y,w,h} or {x,y,r} or [{x,y}, ...]
+  severity     String?  // MINOR | MAJOR | TOTAL
+  notes        String?
+  closeupUrl   String?
+  aiConfidence Float?   // 0..1, null when staff-added
+  acceptedByStaff Boolean @default(true)
+
+  @@index([damageReportId])
+}
+
+// ─────────────────────────── Invoices ───────────────────────────
+
+enum InvoiceType {
+  TAX_INVOICE
+  PROFORMA_INVOICE
+  SALES_INVOICE
+  INSURANCE_INVOICE
+  WALK_IN_INVOICE
+  SALVAGE_INVOICE
+}
+
+model Invoice {
+  id                String   @id @default(cuid())
+  number            String   @unique
+  type              InvoiceType
+  date              DateTime @default(now())
+  customerId        String
+  customer          Customer @relation(fields: [customerId], references: [id])
+  vehicleId         String?
+  vehicle           Vehicle? @relation(fields: [vehicleId], references: [id])
+  jobCardId         String?
+  jobCard           JobCard? @relation(fields: [jobCardId], references: [id])
+  insuranceClaimId  String?
+  insuranceClaim    InsuranceClaim? @relation(fields: [insuranceClaimId], references: [id])
+  vehicleReceivedAt DateTime?
+  vehicleDeliveredAt DateTime?
+  notes             String?
+  terms             String?
+  discount          Decimal  @default(0) @db.Decimal(14, 3)
+  roundOff          Decimal  @default(0) @db.Decimal(14, 3)
+  subTotal          Decimal  @default(0) @db.Decimal(14, 3)
+  vatTotal          Decimal  @default(0) @db.Decimal(14, 3)
+  grandTotal        Decimal  @default(0) @db.Decimal(14, 3)
+  paidTotal         Decimal  @default(0) @db.Decimal(14, 3)
+  qrPayload         String?
+  status            String   @default("OPEN") // OPEN | PARTIAL | PAID | CANCELLED
+
+  items     InvoiceItem[]
+  payments  Payment[]
+  paymentAllocations PaymentAllocation[]
+  creditApplications CreditApplication[]
+  ledgerEntries LedgerEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([type])
+  @@index([customerId])
+}
+
+model InvoiceItem {
+  id         String       @id @default(cuid())
+  invoiceId  String
+  invoice    Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  type       LineItemType
+  itemId     String?
+  item       Item?        @relation(fields: [itemId], references: [id])
+  name       String
+  description String?
+  unit       String?
+  quantity   Decimal      @default(1) @db.Decimal(14, 3)
+  rate       Decimal      @default(0) @db.Decimal(14, 3)
+  discount   Decimal      @default(0) @db.Decimal(14, 3)
+  vatPercent Decimal      @default(0) @db.Decimal(5, 2)
+  amount     Decimal      @default(0) @db.Decimal(14, 3)
+  position   Int          @default(0)
+
+  @@index([invoiceId])
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  // invoiceId is RETAINED but DEPRECATED. Kept nullable to allow header-only
+  // payments split across allocations. Backfill keeps it pointing at the
+  // primary allocated invoice for legacy reads.
+  invoiceId   String?
+  invoice     Invoice? @relation(fields: [invoiceId], references: [id])
+  // customerId is REQUIRED for new payments. Migration backfills from
+  // invoice.customerId where null and then enforces NOT NULL.
+  customerId  String
+  customer    Customer @relation("CustomerPayments", fields: [customerId], references: [id])
+  amount      Decimal  @db.Decimal(14, 3)
+  method      String   // CASH | BANK | CARD | TRANSFER
+  reference   String?
+  date        DateTime @default(now())
+  notes       String?
+  voucherNumber String? @unique
+  // Indicates a synthetic payment row created by auto-applying a credit.
+  isSynthetic Boolean  @default(false)
+  allocations PaymentAllocation[]
+  // 1:0..1 — set when an over-payment generated this credit row.
+  credit      CustomerCredit? @relation("PaymentOriginCredit")
+  createdAt   DateTime @default(now())
+
+  @@index([customerId, date])
+}
+
+model PaymentAllocation {
+  id        String  @id @default(cuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+  amount    Decimal @db.Decimal(14, 3)
+  createdAt DateTime @default(now())
+
+  @@unique([paymentId, invoiceId])
+  @@index([paymentId])
+  @@index([invoiceId])
+}
+
+// Customer-level credit balance. Origin: either an over-payment
+// (sourcePaymentId set) or a manual adjustment (sourcePaymentId null —
+// notes/reference describe it). balance = amount - appliedTotal. When
+// appliedTotal == amount the status flips to APPLIED.
+model CustomerCredit {
+  id              String   @id @default(cuid())
+  customerId      String
+  customer        Customer @relation("CustomerCredits", fields: [customerId], references: [id])
+  amount          Decimal  @db.Decimal(14, 3)              // immutable original credit amount
+  appliedTotal    Decimal  @default(0) @db.Decimal(14, 3)  // denormalised running total
+  sourcePaymentId String?  @unique
+  sourcePayment   Payment? @relation("PaymentOriginCredit", fields: [sourcePaymentId], references: [id])
+  reference       String?
+  notes           String?
+  status          String   @default("OPEN")                // OPEN | APPLIED
+  applications    CreditApplication[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([customerId, status])
+}
+
+model CreditApplication {
+  id            String         @id @default(cuid())
+  creditId      String
+  credit        CustomerCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  invoiceId     String
+  invoice       Invoice        @relation(fields: [invoiceId], references: [id])
+  amount        Decimal        @db.Decimal(14, 3)
+  voucherNumber String?        @unique
+  createdAt     DateTime       @default(now())
+
+  @@index([creditId])
+  @@index([invoiceId])
+}
+
+// ─────────────────────────── Inventory & purchase ───────────────────────────
+
+model ItemCategory {
+  id     String  @id @default(cuid())
+  name   String  @unique
+  active Boolean @default(true)
+  items  Item[]
+}
+
+model Item {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  alias         String?
+  categoryId    String?
+  category      ItemCategory? @relation(fields: [categoryId], references: [id])
+  unit          String   @default("PCS")
+  type          LineItemType @default(SPARE_PART)
+  purchaseRate  Decimal  @default(0) @db.Decimal(14, 3)
+  sellingRate   Decimal  @default(0) @db.Decimal(14, 3)
+  vatPercent    Decimal  @default(0) @db.Decimal(5, 2)
+  openingStock  Decimal  @default(0) @db.Decimal(14, 3)
+  currentStock  Decimal  @default(0) @db.Decimal(14, 3)
+  minStock      Decimal  @default(0) @db.Decimal(14, 3)
+  barcode       String?  @unique
+  supplierId    String?
+  supplier      Customer? @relation("ItemSupplier", fields: [supplierId], references: [id])
+  active        Boolean  @default(true)
+
+  quotationLines QuotationItem[]
+  jobCardLines   JobCardItem[]
+  invoiceLines   InvoiceItem[]
+  purchaseLines  PurchaseBillItem[]
+  movements      StockMovement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([supplierId])
+}
+
+model StockMovement {
+  id         String   @id @default(cuid())
+  itemId     String
+  item       Item     @relation(fields: [itemId], references: [id])
+  delta      Decimal  @db.Decimal(14, 3) // signed
+  reason     String   // PURCHASE | JOB_USAGE | INVOICE | ADJUSTMENT | OPENING
+  refType    String?  // PurchaseBill | JobCard | Invoice
+  refId      String?
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@index([itemId, createdAt])
+}
+
+model PurchaseBill {
+  id              String   @id @default(cuid())
+  number          String   @unique
+  supplierId      String
+  supplier        Customer @relation("PurchaseBillSupplier", fields: [supplierId], references: [id])
+  date            DateTime @default(now())
+  supplierInvoiceNo String?
+  notes           String?
+  discount        Decimal  @default(0) @db.Decimal(14, 3)
+  subTotal        Decimal  @default(0) @db.Decimal(14, 3)
+  vatTotal        Decimal  @default(0) @db.Decimal(14, 3)
+  grandTotal      Decimal  @default(0) @db.Decimal(14, 3)
+  paidTotal       Decimal  @default(0) @db.Decimal(14, 3)
+  status          String   @default("OPEN")
+
+  items PurchaseBillItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([supplierId])
+}
+
+model PurchaseBillItem {
+  id          String  @id @default(cuid())
+  purchaseId  String
+  purchase    PurchaseBill @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  itemId      String
+  item        Item    @relation(fields: [itemId], references: [id])
+  quantity    Decimal @default(1) @db.Decimal(14, 3)
+  rate        Decimal @default(0) @db.Decimal(14, 3)
+  discount    Decimal @default(0) @db.Decimal(14, 3)
+  vatPercent  Decimal @default(0) @db.Decimal(5, 2)
+  amount      Decimal @default(0) @db.Decimal(14, 3)
+
+  @@index([purchaseId])
+}
+
+// ─────────────────────────── Accounting (foundation) ───────────────────────────
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+model Account {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  type      AccountType
+  parentId  String?
+  parent    Account? @relation("AccountTree", fields: [parentId], references: [id])
+  children  Account[] @relation("AccountTree")
+  active    Boolean  @default(true)
+  ledgerEntries LedgerEntry[]
+}
+
+enum VoucherType {
+  RECEIPT
+  PAYMENT
+  JOURNAL
+  CONTRA
+  EXPENSE
+  SALARY
+  PURCHASE
+  SALES
+}
+
+model Voucher {
+  id        String     @id @default(cuid())
+  number    String     @unique
+  type      VoucherType
+  date      DateTime   @default(now())
+  narration String?
+  refType   String?    // Invoice | PurchaseBill | etc
+  refId     String?
+  postedAt  DateTime?
+  entries   LedgerEntry[]
+  createdAt DateTime @default(now())
+}
+
+model LedgerEntry {
+  id         String   @id @default(cuid())
+  voucherId  String?
+  voucher    Voucher? @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  accountId  String
+  account    Account  @relation(fields: [accountId], references: [id])
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  invoiceId  String?
+  invoice    Invoice? @relation(fields: [invoiceId], references: [id])
+  debit      Decimal  @default(0) @db.Decimal(14, 3)
+  credit     Decimal  @default(0) @db.Decimal(14, 3)
+  date       DateTime @default(now())
+  narration  String?
+
+  @@index([accountId, date])
+  @@index([customerId])
+  @@index([invoiceId])
+}
+
+// ─────────────────────────── Settings ───────────────────────────
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model StickerTemplate {
+  id        String  @id @default(cuid())
+  name      String  @unique
+  width_mm  Int     @default(80)
+  height_mm Int     @default(50)
+  layout    Json    // grid of fields
+  active    Boolean @default(true)
+}
